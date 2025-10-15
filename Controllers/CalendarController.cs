@@ -2,6 +2,7 @@ using Google.Apis.Calendar.v3;
 using Google.Apis.Calendar.v3.Data;
 using Microsoft.AspNetCore.Mvc;
 using MeetingRoomAPI.Services;
+using MeetingRoomAPI.Models;
 
 namespace MeetingRoomAPI.Controllers
 { 
@@ -17,9 +18,9 @@ namespace MeetingRoomAPI.Controllers
         }
 
         [HttpGet("events")]
-        public IActionResult GetUpcomingEvents()
+        public async Task<IActionResult> GetUpcomingEvents()
         {
-            var service = _calendarService.GetCalendarService();
+            var service = await _calendarService.GetCalendarServiceAsync();
 
             var request = service.Events.List("primary");
             request.TimeMinDateTimeOffset = DateTime.Now;
@@ -28,35 +29,64 @@ namespace MeetingRoomAPI.Controllers
             request.MaxResults = 10;
             request.OrderBy = EventsResource.ListRequest.OrderByEnum.StartTime;
 
-            var events = request.Execute();
+            var events = await request.ExecuteAsync();
             return Ok(events.Items);
         }
 
-        public IActionResult BookRoom()
+        [HttpPost("book")]
+        public async Task<IActionResult> BookRoom([FromBody] BookingRequest requestBody)
         {
-            var service = _calendarService.GetCalendarService();
+            var service = await _calendarService.GetCalendarServiceAsync();
+
+            var eventsRequest = service.Events.List(requestBody.CalendarId);
+            eventsRequest.TimeMinDateTimeOffset = requestBody.Start;
+            eventsRequest.TimeMaxDateTimeOffset = requestBody.End;
+            eventsRequest.ShowDeleted = false;
+            eventsRequest.SingleEvents = true;
+
+            var existingEvents = await eventsRequest.ExecuteAsync();
+
+            if (existingEvents.Items != null && existingEvents.Items.Any())
+            {
+                return Conflict(new
+                {
+                    message = "Room is already booked during this timeslot.",
+                    conflicts = existingEvents.Items.Select(e => new
+                    {
+                        e.Summary,
+                        Start = e.Start.DateTimeDateTimeOffset,
+                        End = e.End.DateTimeDateTimeOffset
+                    })
+                });
+            }
 
             var newEvent = new Event
             {
-                Summary = "Project Meeting",
-                Location = "Meeting Room A",
-                Description = "Sprint planning session",
+                Summary = requestBody.Summary,
+                Description = requestBody.Description,
                 Start = new EventDateTime
                 {
-                    DateTimeDateTimeOffset = DateTime.Now.AddHours(1),
+                    DateTimeDateTimeOffset = requestBody.Start,
                     TimeZone = "Asia/Jakarta"
                 },
                 End = new EventDateTime
                 {
-                    DateTimeDateTimeOffset = DateTime.Now.AddHours(2),
+                    DateTimeDateTimeOffset = requestBody.End,
                     TimeZone = "Asia/Jakarta"
                 }
             };
 
-            var insert = service.Events.Insert(newEvent, "primary");
-            var created = insert.Execute();
+            var insertRequest = service.Events.Insert(newEvent, requestBody.CalendarId);
+            var createdEvent = await insertRequest.ExecuteAsync();
 
-            return Ok(new { message = "Booking created", id = created.Id });
+            return Ok(new
+            {
+                message = "Booking created successfully",
+                id = createdEvent.Id,
+                summary = createdEvent.Summary,
+                start = createdEvent.Start.DateTimeDateTimeOffset,
+                end = createdEvent.End.DateTimeDateTimeOffset
+            });
         }
     }
 }
