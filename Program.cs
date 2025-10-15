@@ -1,6 +1,7 @@
 using MeetingRoomAPI.Middleware;
 using MeetingRoomAPI.Models;
 using MeetingRoomAPI.Repositories;
+using MeetingRoomAPI.Configurations;
 using MeetingRoomAPI.Services;
 
 var builder = WebApplication.CreateBuilder(args);
